@@ -221,6 +221,8 @@ bool ChunkParser::ParsePool() {
     if (key == "depth") {
       pool->parse_state_.depth = value;
       pool->parse_state_.depth_diag_pos = lexer_.GetLastTokenOffset();
+    } else if (key == "resources") {
+      // Used by siso; ninja ignores resources and schedules using depth.
     } else {
       return LexerError("unexpected variable '" + key.AsString() + "'");
     }

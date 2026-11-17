@@ -863,6 +863,16 @@ TEST_F(ParserTest, Errors) {
     ManifestParser parser(defaultConfig, &local_state, NULL);
     string err;
     EXPECT_FALSE(parser.ParseTest("pool foo\n"
+                                  "  resources = memory:195584,cpu:96\n",
+                                  &err));
+    EXPECT_EQ("input:3: expected 'depth =' line\n", err);
+  }
+
+  {
+    State local_state(defaultConfig);
+    ManifestParser parser(defaultConfig, &local_state, NULL);
+    string err;
+    EXPECT_FALSE(parser.ParseTest("pool foo\n"
                                   "  depth = 4\n"
                                   "pool foo\n"
                                   "  depth = 2\n", &err));
@@ -1859,4 +1869,61 @@ TEST_F(ParserTest, SelfVarExpansion) {
   EXPECT_EQ("axxxa", state.root_scope_.LookupVariable("var2"));
   EXPECT_EQ("baxxxab", state.root_scope_.LookupVariable("var3"));
   EXPECT_EQ("cbaxxxabc", state.root_scope_.LookupVariable("var"));
+}
+
+TEST_F(ParserTest, Resources) {
+  ASSERT_NO_FATAL_FAILURE(AssertParse(
+"pool memory_pool\n"
+"  depth = 96\n"
+"  resources = memory:195584,cpu:96\n"
+"pool reversed_pool\n"
+"  resources = memory:8192,cpu:4\n"
+"  depth = 4\n"
+"rule r8\n"
+"  command = r8 $in -o $out\n"
+"  pool = memory_pool\n"
+"  resources = memory:6144,cpu:4\n"
+"build small.dex: r8 small.jar\n"
+"build big.dex: r8 big.jar\n"
+"  pool = memory_pool\n"
+"  resources = memory:16384,cpu:8\n"
+"build custom.dex: r8 custom.jar\n"
+"  pool = reversed_pool\n"
+"  resources = memory:3072,cpu:2\n"));
+
+  const Rule* rule = state.root_scope_.GetRules().at("r8");
+  ASSERT_TRUE(rule != nullptr);
+  ASSERT_TRUE(rule->GetBinding("resources") != nullptr);
+  EXPECT_EQ("memory:6144,cpu:4\n", *rule->GetBinding("resources"));
+
+  Edge* small_edge = GetNode("small.dex")->in_edge();
+  ASSERT_TRUE(small_edge != nullptr);
+  EXPECT_EQ("memory_pool", small_edge->pool()->name());
+  EXPECT_EQ(96, small_edge->pool()->depth());
+  EXPECT_EQ(1, small_edge->weight());
+
+  Edge* big_edge = GetNode("big.dex")->in_edge();
+  ASSERT_TRUE(big_edge != nullptr);
+  EXPECT_EQ("memory_pool", big_edge->pool()->name());
+  EXPECT_EQ(96, big_edge->pool()->depth());
+  EXPECT_EQ(1, big_edge->weight());
+
+  Edge* custom_edge = GetNode("custom.dex")->in_edge();
+  ASSERT_TRUE(custom_edge != nullptr);
+  EXPECT_EQ("reversed_pool", custom_edge->pool()->name());
+  EXPECT_EQ(4, custom_edge->pool()->depth());
+  EXPECT_EQ(1, custom_edge->weight());
+
+  std::string err;
+  std::string small_res;
+  EXPECT_TRUE(small_edge->EvaluateVariable(&small_res, "resources",
+                                           small_edge->pos_.scope(), &err));
+  EXPECT_EQ("", err);
+  EXPECT_EQ("memory:6144,cpu:4", small_res);
+
+  std::string big_res;
+  EXPECT_TRUE(big_edge->EvaluateVariable(&big_res, "resources",
+                                         big_edge->pos_.scope(), &err));
+  EXPECT_EQ("", err);
+  EXPECT_EQ("memory:16384,cpu:8", big_res);
 }
